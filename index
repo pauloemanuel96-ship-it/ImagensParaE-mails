@@ -1,0 +1,687 @@
+from reportlab.lib.pagesizes import A4
+from reportlab.lib import colors
+from reportlab.lib.units import mm
+from reportlab.platypus import (
+    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
+    HRFlowable, KeepTogether, PageBreak
+)
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_RIGHT
+from reportlab.platypus import Flowable
+from reportlab.pdfgen import canvas as rl_canvas
+
+# ─── PALETTE ───────────────────────────────────────────────────────────────
+PURPLE      = colors.HexColor("#534AB7")
+PURPLE_LIGHT= colors.HexColor("#EEEDFE")
+PURPLE_MID  = colors.HexColor("#AFA9EC")
+PURPLE_DARK = colors.HexColor("#3C3489")
+TEAL        = colors.HexColor("#1D9E75")
+TEAL_LIGHT  = colors.HexColor("#E1F5EE")
+AMBER       = colors.HexColor("#BA7517")
+AMBER_LIGHT = colors.HexColor("#FAEEDA")
+BLUE        = colors.HexColor("#185FA5")
+BLUE_LIGHT  = colors.HexColor("#E6F1FB")
+GRAY_DARK   = colors.HexColor("#2C2C2A")
+GRAY_MID    = colors.HexColor("#5F5E5A")
+GRAY_LIGHT  = colors.HexColor("#F1EFE8")
+GRAY_BORDER = colors.HexColor("#D3D1C7")
+WHITE       = colors.white
+BLACK       = colors.HexColor("#1a1a1a")
+
+W, H = A4
+
+# ─── PAGE TEMPLATE ─────────────────────────────────────────────────────────
+def make_canvas(c, doc):
+    c.saveState()
+    # top accent bar
+    c.setFillColor(PURPLE)
+    c.rect(0, H - 8*mm, W, 8*mm, fill=1, stroke=0)
+    # bottom bar
+    c.setFillColor(GRAY_LIGHT)
+    c.rect(0, 0, W, 10*mm, fill=1, stroke=0)
+    # page number
+    c.setFont("Helvetica", 8)
+    c.setFillColor(GRAY_MID)
+    c.drawCentredString(W/2, 3.5*mm, f"Projeto Experiência Imersiva — Camarote BTS  |  Página {doc.page}")
+    # right label
+    c.setFont("Helvetica-Bold", 7)
+    c.setFillColor(PURPLE)
+    c.drawRightString(W - 15*mm, 3.5*mm, "AS BRASIL")
+    c.restoreState()
+
+def make_first_page(c, doc):
+    c.saveState()
+    # full purple header
+    c.setFillColor(PURPLE)
+    c.rect(0, H - 72*mm, W, 72*mm, fill=1, stroke=0)
+    # decorative circle top-right
+    c.setFillColor(PURPLE_DARK)
+    c.circle(W - 18*mm, H - 8*mm, 40*mm, fill=1, stroke=0)
+    c.setFillColor(PURPLE_MID)
+    c.circle(W - 10*mm, H - 2*mm, 22*mm, fill=1, stroke=0)
+    # bottom bar
+    c.setFillColor(GRAY_LIGHT)
+    c.rect(0, 0, W, 10*mm, fill=1, stroke=0)
+    c.setFont("Helvetica", 8)
+    c.setFillColor(GRAY_MID)
+    c.drawCentredString(W/2, 3.5*mm, "Projeto Experiência Imersiva — Camarote BTS  |  Confidencial")
+    c.setFont("Helvetica-Bold", 7)
+    c.setFillColor(PURPLE)
+    c.drawRightString(W - 15*mm, 3.5*mm, "AS BRASIL")
+    c.restoreState()
+
+# ─── CUSTOM FLOWABLES ──────────────────────────────────────────────────────
+class ColorBlock(Flowable):
+    """Colored section header block"""
+    def __init__(self, number, title, subtitle="", bg=PURPLE, width=None):
+        Flowable.__init__(self)
+        self.number  = number
+        self.title   = title
+        self.subtitle= subtitle
+        self.bg      = bg
+        self.bwidth  = width or (W - 30*mm)
+        self.height  = 14*mm if subtitle else 11*mm
+
+    def draw(self):
+        c = self.canv
+        c.setFillColor(self.bg)
+        c.roundRect(0, 0, self.bwidth, self.height, 3*mm, fill=1, stroke=0)
+        c.setFillColor(WHITE)
+        c.setFont("Helvetica-Bold", 9)
+        c.drawString(4*mm, self.height - 6*mm, self.number)
+        c.setFont("Helvetica-Bold", 11)
+        c.drawString(12*mm, self.height - 6*mm, self.title)
+        if self.subtitle:
+            c.setFont("Helvetica", 8)
+            c.setFillColor(colors.HexColor("#CCCCFF"))
+            c.drawString(12*mm, 2.5*mm, self.subtitle)
+
+    def wrap(self, aW, aH):
+        return self.bwidth, self.height
+
+class StepBox(Flowable):
+    """Journey step numbered box"""
+    def __init__(self, num, title, desc, color=PURPLE, width=None):
+        Flowable.__init__(self)
+        self.num   = str(num)
+        self.title = title
+        self.desc  = desc
+        self.color = color
+        self.bwidth= width or (W - 30*mm)
+        self.height= 18*mm
+
+    def draw(self):
+        c = self.canv
+        # outer border
+        c.setStrokeColor(GRAY_BORDER)
+        c.setFillColor(WHITE)
+        c.roundRect(0, 0, self.bwidth, self.height, 2*mm, fill=1, stroke=1)
+        # number circle
+        c.setFillColor(self.color)
+        c.circle(8*mm, self.height/2, 5*mm, fill=1, stroke=0)
+        c.setFillColor(WHITE)
+        c.setFont("Helvetica-Bold", 9)
+        c.drawCentredString(8*mm, self.height/2 - 2.5*mm, self.num)
+        # title
+        c.setFillColor(BLACK)
+        c.setFont("Helvetica-Bold", 10)
+        c.drawString(16*mm, self.height - 6*mm, self.title)
+        # desc
+        c.setFillColor(GRAY_MID)
+        c.setFont("Helvetica", 8)
+        # wrap desc manually
+        max_w = self.bwidth - 18*mm
+        words = self.desc.split()
+        line = ""
+        lines = []
+        for w in words:
+            test = line + " " + w if line else w
+            if c.stringWidth(test, "Helvetica", 8) < max_w:
+                line = test
+            else:
+                lines.append(line)
+                line = w
+        if line:
+            lines.append(line)
+        y = self.height - 10*mm
+        for l in lines[:2]:
+            c.drawString(16*mm, y, l)
+            y -= 4*mm
+
+    def wrap(self, aW, aH):
+        return self.bwidth, self.height
+
+class TagLine(Flowable):
+    """Inline tags row"""
+    def __init__(self, tags, width=None):
+        Flowable.__init__(self)
+        self.tags   = tags  # list of (label, bg_color, text_color)
+        self.bwidth = width or (W - 30*mm)
+        self.height = 8*mm
+
+    def draw(self):
+        c = self.canv
+        x = 0
+        for label, bg, tc in self.tags:
+            tw = c.stringWidth(label, "Helvetica-Bold", 8) + 8*mm
+            c.setFillColor(bg)
+            c.roundRect(x, 1*mm, tw, 5.5*mm, 2*mm, fill=1, stroke=0)
+            c.setFillColor(tc)
+            c.setFont("Helvetica-Bold", 8)
+            c.drawString(x + 4*mm, 2.8*mm, label)
+            x += tw + 2*mm
+
+    def wrap(self, aW, aH):
+        return self.bwidth, self.height
+
+class KitGrid(Flowable):
+    """Grid of kit items"""
+    def __init__(self, items, width=None):
+        Flowable.__init__(self)
+        self.items  = items
+        self.bwidth = width or (W - 30*mm)
+        self.cols   = 3
+        self.cell_h = 10*mm
+        rows = -(-len(items)//self.cols)
+        self.height = rows * (self.cell_h + 2*mm) + 2*mm
+
+    def draw(self):
+        c = self.canv
+        cell_w = (self.bwidth - (self.cols-1)*3*mm) / self.cols
+        for i, (label, note) in enumerate(self.items):
+            col = i % self.cols
+            row = i // self.cols
+            x = col * (cell_w + 3*mm)
+            y = self.height - (row+1)*(self.cell_h + 2*mm)
+            # box
+            c.setFillColor(PURPLE_LIGHT)
+            c.setStrokeColor(PURPLE_MID)
+            c.roundRect(x, y, cell_w, self.cell_h, 2*mm, fill=1, stroke=1)
+            # bullet
+            c.setFillColor(PURPLE)
+            c.circle(x + 4*mm, y + self.cell_h/2, 1.5*mm, fill=1, stroke=0)
+            # label
+            c.setFillColor(PURPLE_DARK)
+            c.setFont("Helvetica-Bold", 9)
+            c.drawString(x + 8*mm, y + self.cell_h/2 + 0.5*mm, label)
+            if note:
+                c.setFillColor(GRAY_MID)
+                c.setFont("Helvetica", 7)
+                c.drawString(x + 8*mm, y + 2*mm, note)
+
+    def wrap(self, aW, aH):
+        return self.bwidth, self.height
+
+class TechTable(Flowable):
+    """Tech features table"""
+    def __init__(self, rows, width=None):
+        Flowable.__init__(self)
+        self.rows   = rows  # list of (feature, desc, priority)
+        self.bwidth = width or (W - 30*mm)
+        self.row_h  = 8*mm
+        self.height = (len(rows)+1) * self.row_h
+
+    def draw(self):
+        c = self.canv
+        cols = [55*mm, self.bwidth - 55*mm - 22*mm, 22*mm]
+        headers = ["Funcionalidade", "Descrição técnica", "Prioridade"]
+        # header row
+        x = 0
+        c.setFillColor(PURPLE)
+        c.rect(0, self.height - self.row_h, self.bwidth, self.row_h, fill=1, stroke=0)
+        c.setFillColor(WHITE)
+        c.setFont("Helvetica-Bold", 8)
+        cx = 3*mm
+        for i, h in enumerate(headers):
+            c.drawString(cx, self.height - self.row_h + 2.5*mm, h)
+            cx += cols[i]
+        # data rows
+        for ri, (feat, desc, pri) in enumerate(self.rows):
+            y = self.height - (ri+2)*self.row_h
+            bg = WHITE if ri % 2 == 0 else GRAY_LIGHT
+            c.setFillColor(bg)
+            c.rect(0, y, self.bwidth, self.row_h, fill=1, stroke=0)
+            # border bottom
+            c.setStrokeColor(GRAY_BORDER)
+            c.line(0, y, self.bwidth, y)
+            # feature
+            c.setFillColor(BLACK)
+            c.setFont("Helvetica-Bold", 8)
+            c.drawString(3*mm, y + 2.5*mm, feat)
+            # desc
+            c.setFillColor(GRAY_MID)
+            c.setFont("Helvetica", 7.5)
+            c.drawString(cols[0] + 3*mm, y + 2.5*mm, desc)
+            # priority badge
+            pri_colors = {"Alta": (colors.HexColor("#FCEBEB"), colors.HexColor("#A32D2D")),
+                          "Média": (AMBER_LIGHT, AMBER),
+                          "Baixa": (TEAL_LIGHT, TEAL)}
+            pbg, ptc = pri_colors.get(pri, (GRAY_LIGHT, GRAY_MID))
+            pw = c.stringWidth(pri, "Helvetica-Bold", 7) + 4*mm
+            px = cols[0] + cols[1] + (22*mm - pw)/2
+            c.setFillColor(pbg)
+            c.roundRect(px, y + 1.5*mm, pw, 5*mm, 1.5*mm, fill=1, stroke=0)
+            c.setFillColor(ptc)
+            c.setFont("Helvetica-Bold", 7)
+            c.drawCentredString(px + pw/2, y + 2.5*mm, pri)
+
+    def wrap(self, aW, aH):
+        return self.bwidth, self.height
+
+# ─── STYLES ────────────────────────────────────────────────────────────────
+base = getSampleStyleSheet()
+
+def S(name, **kw):
+    return ParagraphStyle(name, **kw)
+
+sTitle     = S("sTitle",    fontSize=28, fontName="Helvetica-Bold", textColor=WHITE,      leading=34, spaceAfter=4)
+sSubtitle  = S("sSub",      fontSize=13, fontName="Helvetica",      textColor=colors.HexColor("#CCCCFF"), leading=18)
+sTag       = S("sTag",      fontSize=9,  fontName="Helvetica",      textColor=GRAY_MID,   spaceBefore=2, spaceAfter=2)
+sSection   = S("sSection",  fontSize=11, fontName="Helvetica-Bold", textColor=PURPLE,     spaceBefore=8, spaceAfter=4)
+sBody      = S("sBody",     fontSize=9.5,fontName="Helvetica",      textColor=GRAY_DARK,  leading=14, spaceAfter=4)
+sBodyB     = S("sBodyB",    fontSize=9.5,fontName="Helvetica-Bold", textColor=BLACK,      leading=14)
+sCaption   = S("sCaption",  fontSize=8,  fontName="Helvetica",      textColor=GRAY_MID,   leading=11, spaceAfter=6)
+sCallout   = S("sCallout",  fontSize=9.5,fontName="Helvetica-Bold", textColor=PURPLE_DARK,leading=14, leftIndent=6, borderPad=6, backColor=PURPLE_LIGHT, borderColor=PURPLE_MID, borderWidth=0.5, borderRadius=4)
+
+def sp(n=4): return Spacer(1, n*mm)
+
+# ─── BUILD ─────────────────────────────────────────────────────────────────
+story = []
+
+# ══════════════════════════════════════════════════════════════
+# CAPA
+# ══════════════════════════════════════════════════════════════
+story.append(sp(58))  # push below header area
+story.append(Paragraph("Experiência Imersiva", sTitle))
+story.append(Paragraph("Camarote BTS — Projeto Completo", S("x", fontSize=20, fontName="Helvetica-Bold", textColor=WHITE, leading=26)))
+story.append(sp(3))
+story.append(Paragraph("Documento técnico-criativo para análise com desenvolvedor", sSubtitle))
+story.append(sp(6))
+story.append(TagLine([
+    ("AS Brasil", PURPLE_MID, WHITE),
+    ("Versão 1.0", colors.HexColor("#3C3489"), WHITE),
+    ("Junho 2025", colors.HexColor("#26215C"), colors.HexColor("#AFA9EC")),
+]))
+story.append(sp(30))
+
+# Sumário rápido
+sumario_data = [
+    ["01", "Visão Geral do Projeto"],
+    ["02", "Kit Físico — Itens Selecionados"],
+    ["03", "Layers da Experiência"],
+    ["04", "Jornada do Participante"],
+    ["05", "App / Microsite — Especificações Técnicas"],
+    ["06", "Funcionalidades por Prioridade"],
+    ["07", "Integrações e Stack Sugerida"],
+    ["08", "Próximos Passos"],
+]
+tbl_sum = Table(
+    [[Paragraph(f"<b>{r[0]}</b>", S("ts", fontSize=10, fontName="Helvetica-Bold", textColor=PURPLE)),
+      Paragraph(r[1], S("ts2", fontSize=10, fontName="Helvetica", textColor=GRAY_DARK))]
+     for r in sumario_data],
+    colWidths=[18*mm, W - 30*mm - 18*mm]
+)
+tbl_sum.setStyle(TableStyle([
+    ("ROWBACKGROUNDS", (0,0), (-1,-1), [WHITE, GRAY_LIGHT]),
+    ("TOPPADDING",  (0,0), (-1,-1), 5),
+    ("BOTTOMPADDING",(0,0),(-1,-1), 5),
+    ("LEFTPADDING", (0,0), (-1,-1), 4),
+    ("LINEBELOW",   (0,0), (-1,-1), 0.5, GRAY_BORDER),
+    ("ROUNDEDCORNERS", [3]),
+]))
+story.append(tbl_sum)
+story.append(PageBreak())
+
+# ══════════════════════════════════════════════════════════════
+# 01 — VISÃO GERAL
+# ══════════════════════════════════════════════════════════════
+story.append(ColorBlock("01", "Visão Geral do Projeto", "O que estamos criando e por que vai além de um kit"))
+story.append(sp(4))
+story.append(Paragraph(
+    "A proposta é transformar o camarote do show do BTS em uma <b>experiência guiada e memorável</b>, "
+    "que começa antes do evento — no momento em que o participante recebe a caixa — e se estende "
+    "até depois do show, com um vídeo de memória coletivo.",
+    sBody))
+story.append(sp(2))
+story.append(Paragraph(
+    "A experiência é composta por três layers que se integram:",
+    sBody))
+story.append(sp(3))
+
+layers = [
+    ("Física", "Kit unboxing + carta imersiva", "O ponto de partida emocional. A caixa chega antes do show e a carta ativa a jornada.", TEAL, TEAL_LIGHT),
+    ("Digital", "App / microsite de jornada guiada", "Cada passo desbloqueia conteúdo — playlist, vídeo exclusivo, gift card ou badge digital.", BLUE, BLUE_LIGHT),
+    ("Social", "Mural de fotos + vídeo de memória", "Fotos dos participantes aparecem no painel do camarote e são compiladas num vídeo pós-show.", AMBER, AMBER_LIGHT),
+]
+layer_tbl = Table(
+    [[
+        Table([[
+            Paragraph(f"<b>{l[0]}</b>", S("lt", fontSize=8, fontName="Helvetica-Bold", textColor=l[3])),
+            Paragraph(f"<b>{l[1]}</b>", S("lt2", fontSize=10, fontName="Helvetica-Bold", textColor=BLACK)),
+            Paragraph(l[2], S("lt3", fontSize=8.5, fontName="Helvetica", textColor=GRAY_MID, leading=12)),
+        ]], colWidths=[(W-30*mm)/3 - 4*mm],
+        style=TableStyle([
+            ("BACKGROUND", (0,0), (-1,-1), l[4]),
+            ("TOPPADDING",    (0,0),(-1,-1), 6),
+            ("BOTTOMPADDING", (0,0),(-1,-1), 6),
+            ("LEFTPADDING",   (0,0),(-1,-1), 8),
+            ("ROUNDEDCORNERS",[4]),
+        ]))
+    for l in layers]],
+    colWidths=[(W-30*mm)/3]*3,
+    hAlign="LEFT"
+)
+layer_tbl.setStyle(TableStyle([
+    ("LEFTPADDING",  (0,0),(-1,-1), 0),
+    ("RIGHTPADDING", (0,0),(-1,-1), 4),
+    ("TOPPADDING",   (0,0),(-1,-1), 0),
+    ("BOTTOMPADDING",(0,0),(-1,-1), 0),
+    ("VALIGN",       (0,0),(-1,-1), "TOP"),
+]))
+story.append(layer_tbl)
+story.append(sp(5))
+
+story.append(Paragraph(
+    "<b>Objetivo central:</b> criar uma experiência que as pessoas <b>fotografem, compartilhem e guardem</b> "
+    "— gerando publicidade orgânica, fidelização e diferenciação total da AS Brasil no mercado de camarotes.",
+    sCallout))
+story.append(PageBreak())
+
+# ══════════════════════════════════════════════════════════════
+# 02 — KIT FÍSICO
+# ══════════════════════════════════════════════════════════════
+story.append(ColorBlock("02", "Kit Físico — Itens do Camarote", "Seleção recomendada com 7 itens principais + sorteio âncora"))
+story.append(sp(4))
+story.append(Paragraph(
+    "A curadoria do kit foca em <b>qualidade e coerência temática</b> sobre volume. "
+    "Cada item tem um papel na jornada — não é apenas brinde, é parte da narrativa.",
+    sBody))
+story.append(sp(3))
+
+kit_items = [
+    ("Caixa personalizada BTS",    "Embalagem premium — ponto de partida da experiência"),
+    ("Credencial VIP + cordão",    "Identidade do participante no evento"),
+    ("Copo personalizado",         "Uso durante o show — visibilidade da marca"),
+    ("Cards colecionáveis",        "Colecionável temático — alto valor percebido"),
+    ("Box food coreano",           "Snack integrado à jornada guiada do app"),
+    ("Suporte de fundo de celular","Uso imediato — visibilidade orgânica nas fotos"),
+    ("Pulseira VIP",               "Identificação + memória pós-evento"),
+]
+story.append(KitGrid(kit_items))
+story.append(sp(4))
+
+story.append(Paragraph("Sorteio âncora — Light Stick Oficial BTS", sSection))
+story.append(Paragraph(
+    "O sorteio do light stick oficial funciona como o <b>momento de maior antecipação</b> da experiência. "
+    "O número do sorteio é gerado no cadastro do app e revelado dentro da caixa via QR code — "
+    "criando suspense desde o unboxing. O resultado pode ser anunciado ao vivo durante o evento.",
+    sBody))
+story.append(PageBreak())
+
+# ══════════════════════════════════════════════════════════════
+# 03 — LAYERS
+# ══════════════════════════════════════════════════════════════
+story.append(ColorBlock("03", "Layers da Experiência", "Como cada camada funciona na prática", bg=TEAL))
+story.append(sp(4))
+
+layer_detail = [
+    ("Layer 1 — Física: Kit + Carta Imersiva", TEAL, TEAL_LIGHT,
+     'A caixa é recebida dias antes do show. Dentro dela, a carta diz: <b>"A partir de agora, '
+     'a sua experiência começou..."</b> e apresenta cada item com um propósito. Um QR code '
+     'na carta ativa o perfil do participante no app e inicia a jornada digital.'),
+    ("Layer 2 — Digital: Jornada Guiada no App", BLUE, BLUE_LIGHT,
+     'O app/microsite exibe uma timeline de passos desbloqueáveis. Cada ação concluída — '
+     'ouvir a playlist, comer o snack, tirar uma foto — libera um desbloqueio digital: '
+     '<b>gift card, badge, número de sorteio extra, ou acesso a conteúdo exclusivo.</b>'),
+    ("Layer 3 — Playlist + JAM Exclusivo", PURPLE, PURPLE_LIGHT,
+     'Playlist curada de pré-show integrada ao app. Opção avançada: transmissão ao vivo '
+     'exclusiva (tipo rádio BTS) que os participantes do camarote acessam antes e durante '
+     'o evento. Cria atmosfera e antecipação desde o recebimento do kit.'),
+    ("Layer 4 — Social: Mural + Vídeo de Memória", AMBER, AMBER_LIGHT,
+     'Cada passo da jornada tem um <b>"momento foto"</b>. As imagens enviadas pelo app '
+     'aparecem no <b>painel/telão do camarote</b> em tempo real. Após o show, todas as fotos '
+     'são compiladas em um vídeo de lembrança enviado por link exclusivo a cada participante.'),
+]
+
+for title, color, bg, desc in layer_detail:
+    tbl = Table([[
+        Table([[Paragraph(f"<b>{title}</b>", S("lh", fontSize=10, fontName="Helvetica-Bold", textColor=color)),
+                Paragraph(desc, S("lb", fontSize=9, fontName="Helvetica", textColor=GRAY_DARK, leading=13))]],
+              colWidths=[W - 30*mm - 6*mm],
+              style=TableStyle([
+                  ("BACKGROUND",    (0,0),(-1,-1), bg),
+                  ("LEFTPADDING",   (0,0),(-1,-1), 10),
+                  ("RIGHTPADDING",  (0,0),(-1,-1), 10),
+                  ("TOPPADDING",    (0,0),(-1,-1), 8),
+                  ("BOTTOMPADDING", (0,0),(-1,-1), 8),
+                  ("ROUNDEDCORNERS",[4]),
+              ]))
+    ]], colWidths=[W - 30*mm], hAlign="LEFT")
+    tbl.setStyle(TableStyle([("TOPPADDING",(0,0),(-1,-1),0),("BOTTOMPADDING",(0,0),(-1,-1),3)]))
+    story.append(tbl)
+    story.append(sp(2))
+
+story.append(PageBreak())
+
+# ══════════════════════════════════════════════════════════════
+# 04 — JORNADA
+# ══════════════════════════════════════════════════════════════
+story.append(ColorBlock("04", "Jornada do Participante", "6 momentos da experiência — do recebimento ao pós-show", bg=BLUE))
+story.append(sp(4))
+story.append(Paragraph(
+    "A jornada é dividida em <b>6 momentos progressivos</b>, cada um com uma ação, um conteúdo desbloqueado "
+    "e uma emoção esperada. O app guia o participante por cada etapa.",
+    sBody))
+story.append(sp(3))
+
+steps = [
+    ("Recebimento da caixa",
+     'Kit chega com carta imersiva. QR code abre o app. Emoção esperada: <b>surpresa e curiosidade.</b>',
+     PURPLE),
+    ("Ativação da jornada no app",
+     'Cadastro ativa o perfil. Recebe número do sorteio do Light Stick. Emoção: <b>pertencimento e antecipação.</b>',
+     PURPLE),
+    ("Playlist pré-show desbloqueada",
+     'Ouça a seleção especial enquanto explora o kit. Primeira foto = primeiro desbloqueio digital. Emoção: <b>imersão.</b>',
+     TEAL),
+    ("Dia do show — check-in imersivo",
+     '"Chegou o dia! Nossa equipe está te esperando. Leve seu snack coreano!" Emoção: <b>euforia e pertencimento.</b>',
+     TEAL),
+    ("Durante o evento — mural ao vivo",
+     'Fotos enviadas pelo app aparecem no painel/telão do camarote em tempo real. Emoção: <b>protagonismo e alegria.</b>',
+     AMBER),
+    ("Pós-show — vídeo de memória",
+     'Vídeo compilado com fotos de todos entregue por link exclusivo. Emoção: <b>nostalgia e gratidão.</b>',
+     AMBER),
+]
+for i, (title, desc, color) in enumerate(steps):
+    story.append(StepBox(i+1, title, desc.replace("<b>","").replace("</b>",""), color=color))
+    if i < len(steps)-1:
+        story.append(sp(1.5))
+        # connector line
+        conn = Table([[""]], colWidths=[1*mm], rowHeights=[4*mm])
+        conn.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,-1),GRAY_BORDER),("LEFTPADDING",(0,0),(-1,-1),0),("TOPPADDING",(0,0),(-1,-1),0),("BOTTOMPADDING",(0,0),(-1,-1),0)]))
+        story.append(sp(1))
+
+story.append(PageBreak())
+
+# ══════════════════════════════════════════════════════════════
+# 05 — ESPECIFICAÇÕES TÉCNICAS
+# ══════════════════════════════════════════════════════════════
+story.append(ColorBlock("05", "App / Microsite — Especificações Técnicas", "O que o desenvolvedor precisa construir"))
+story.append(sp(4))
+story.append(Paragraph(
+    "A solução digital pode ser implementada como <b>microsite responsivo (PWA)</b> — "
+    "sem necessidade de publicação em loja de apps — ou como app nativo, dependendo do orçamento. "
+    "Abaixo, as telas e funcionalidades essenciais:",
+    sBody))
+story.append(sp(3))
+
+telas = [
+    ("Tela de ativação", "QR code scan → cadastro do participante → geração de perfil e número de sorteio"),
+    ("Timeline da jornada", "6 passos progressivos com status: bloqueado / em andamento / concluído"),
+    ("Player de playlist", "Iframe Spotify ou integração Apple Music + player interno para JAM exclusivo"),
+    ("Upload de foto", "Câmera nativa + upload → moderação automática → exibição no mural"),
+    ("Mural ao vivo", "Grid de fotos em tempo real (WebSocket ou polling) — exibido também no telão"),
+    ("Área de desbloqueios", "Gift cards, badges digitais, resultados do sorteio"),
+    ("Vídeo pós-show", "Link único por participante para download/visualização do vídeo compilado"),
+    ("Painel admin", "Gestão de participantes, moderação de fotos, controle do sorteio, download do mural"),
+]
+tela_tbl = Table(
+    [[Paragraph(f"<b>{t[0]}</b>", S("tt", fontSize=9, fontName="Helvetica-Bold", textColor=PURPLE_DARK)),
+      Paragraph(t[1], S("td", fontSize=8.5, fontName="Helvetica", textColor=GRAY_DARK, leading=12))]
+     for t in telas],
+    colWidths=[52*mm, W - 30*mm - 52*mm]
+)
+tela_tbl.setStyle(TableStyle([
+    ("ROWBACKGROUNDS",  (0,0),(-1,-1), [WHITE, PURPLE_LIGHT]),
+    ("TOPPADDING",      (0,0),(-1,-1), 6),
+    ("BOTTOMPADDING",   (0,0),(-1,-1), 6),
+    ("LEFTPADDING",     (0,0),(-1,-1), 8),
+    ("LINEBELOW",       (0,0),(-1,-1), 0.5, GRAY_BORDER),
+    ("VALIGN",          (0,0),(-1,-1), "TOP"),
+]))
+story.append(tela_tbl)
+story.append(PageBreak())
+
+# ══════════════════════════════════════════════════════════════
+# 06 — FUNCIONALIDADES POR PRIORIDADE
+# ══════════════════════════════════════════════════════════════
+story.append(ColorBlock("06", "Funcionalidades por Prioridade", "MVP vs versão completa — guia para o dev", bg=TEAL))
+story.append(sp(4))
+story.append(Paragraph(
+    "Classificação por prioridade para definir o <b>MVP (versão mínima viável)</b> do evento "
+    "e o que pode ser desenvolvido em versões futuras:",
+    sBody))
+story.append(sp(3))
+
+func_rows = [
+    ("Cadastro + QR code",       "Scan do QR na caixa → criação de perfil do participante",          "Alta"),
+    ("Timeline de jornada",      "6 passos com estados de desbloqueio e conteúdo por passo",           "Alta"),
+    ("Número de sorteio",        "Geração automática no cadastro + tela de resultado",                  "Alta"),
+    ("Upload de foto",           "Câmera / galeria → upload → mural interno",                          "Alta"),
+    ("Playlist integrada",       "Iframe Spotify embed ou link direto para playlist curada",            "Alta"),
+    ("Mural ao vivo (telão)",    "Exibição das fotos em tempo real via WebSocket ou SSE",               "Média"),
+    ("Gift cards digitais",      "Geração de cupons ou badges por etapa concluída",                    "Média"),
+    ("Painel admin",             "Moderação de fotos, controle de sorteio, dashboard de participantes", "Média"),
+    ("JAM / rádio ao vivo",      "Transmissão de áudio exclusiva — Icecast ou solução similar",        "Baixa"),
+    ("Vídeo de memória",         "Compilação automática de fotos em vídeo pós-show (FFmpeg/API)",       "Baixa"),
+    ("NFT / badge digital",      "Mint de badge colecionável na blockchain (opcional / futuro)",        "Baixa"),
+]
+story.append(TechTable(func_rows))
+story.append(sp(4))
+
+story.append(Paragraph(
+    "<b>MVP recomendado:</b> todas as funcionalidades de prioridade Alta — "
+    "cadastro, jornada, sorteio, upload de foto e playlist. "
+    "Isso já entrega a experiência completa com o mínimo de desenvolvimento.",
+    sCallout))
+story.append(PageBreak())
+
+# ══════════════════════════════════════════════════════════════
+# 07 — STACK
+# ══════════════════════════════════════════════════════════════
+story.append(ColorBlock("07", "Integrações e Stack Sugerida", "Referências técnicas para o desenvolvedor", bg=BLUE))
+story.append(sp(4))
+
+stack_sections = [
+    ("Frontend / App", [
+        ("React ou Next.js", "PWA responsivo — sem necessidade de loja de apps"),
+        ("Tailwind CSS",     "Estilização rápida e responsiva"),
+        ("Expo (React Native)", "Alternativa se optar por app nativo iOS/Android"),
+    ]),
+    ("Backend", [
+        ("Node.js + Express / NestJS", "API REST para cadastro, jornada e sorteio"),
+        ("Supabase ou Firebase",       "Auth, banco de dados em tempo real e storage de fotos"),
+        ("WebSocket (Socket.io)",      "Mural ao vivo — sincronização em tempo real"),
+    ]),
+    ("Integrações externas", [
+        ("Spotify Web API",  "Playlist embed + autenticação para JAM exclusivo"),
+        ("QR code (qrcode.js)", "Geração dos QR codes para o kit físico"),
+        ("FFmpeg (pós-show)", "Compilação automática do vídeo de memória"),
+        ("Mercado Pago (opt.)", "Gift cards com crédito real se aplicável"),
+    ]),
+    ("Infraestrutura", [
+        ("Vercel / Railway",       "Deploy do frontend e backend — gratuito para MVP"),
+        ("Cloudinary ou S3",       "Storage e otimização de imagens do mural"),
+        ("Telão do evento",        "Browser em fullscreen apontando para rota /mural"),
+    ]),
+]
+
+for sec_title, items in stack_sections:
+    story.append(Paragraph(sec_title, sSection))
+    tbl = Table(
+        [[Paragraph(f"<b>{i[0]}</b>", S("si", fontSize=9, fontName="Helvetica-Bold", textColor=BLACK)),
+          Paragraph(i[1], S("sd", fontSize=8.5, fontName="Helvetica", textColor=GRAY_MID, leading=12))]
+         for i in items],
+        colWidths=[60*mm, W - 30*mm - 60*mm]
+    )
+    tbl.setStyle(TableStyle([
+        ("ROWBACKGROUNDS",  (0,0),(-1,-1), [WHITE, BLUE_LIGHT]),
+        ("TOPPADDING",      (0,0),(-1,-1), 5),
+        ("BOTTOMPADDING",   (0,0),(-1,-1), 5),
+        ("LEFTPADDING",     (0,0),(-1,-1), 8),
+        ("LINEBELOW",       (0,0),(-1,-1), 0.5, GRAY_BORDER),
+        ("VALIGN",          (0,0),(-1,-1), "MIDDLE"),
+    ]))
+    story.append(tbl)
+    story.append(sp(3))
+
+story.append(PageBreak())
+
+# ══════════════════════════════════════════════════════════════
+# 08 — PRÓXIMOS PASSOS
+# ══════════════════════════════════════════════════════════════
+story.append(ColorBlock("08", "Próximos Passos", "Ações concretas para tirar o projeto do papel", bg=PURPLE_DARK))
+story.append(sp(4))
+story.append(Paragraph(
+    "Com base na reunião com o desenvolvedor, as ações sugeridas são:",
+    sBody))
+story.append(sp(3))
+
+next_steps = [
+    ("Definir escopo do MVP",
+     "Confirmar quais funcionalidades entram na versão do evento e o prazo disponível de desenvolvimento."),
+    ("Validar stack tecnológica",
+     "O dev analisa as sugestões de stack e propõe ajustes conforme sua familiaridade e o orçamento disponível."),
+    ("Aprovar kit físico final",
+     "Definir os 7 itens confirmados, acionar fornecedores e aprovar arte da caixa e da carta imersiva."),
+    ("Criar QR codes e fluxo de ativação",
+     "Cada caixa terá um QR code único. O dev define a lógica de geração e rastreamento por participante."),
+    ("Curadoria da playlist e conteúdo digital",
+     "Montar a playlist Spotify e definir os conteúdos desbloqueados por etapa (textos, imagens, gift cards)."),
+    ("Testes operacionais",
+     "Simular o fluxo completo: unboxing → cadastro → jornada → upload → mural → sorteio, antes do evento."),
+]
+for i, (title, desc) in enumerate(next_steps):
+    ns_tbl = Table([[
+        Table([[Paragraph(f"{i+1:02d}", S("nsn", fontSize=14, fontName="Helvetica-Bold", textColor=WHITE, alignment=TA_CENTER))]],
+              colWidths=[12*mm], rowHeights=[12*mm],
+              style=TableStyle([("BACKGROUND",(0,0),(-1,-1),PURPLE),("TOPPADDING",(0,0),(-1,-1),2),("BOTTOMPADDING",(0,0),(-1,-1),0),("LEFTPADDING",(0,0),(-1,-1),0),("RIGHTPADDING",(0,0),(-1,-1),0),("ALIGN",(0,0),(-1,-1),"CENTER"),("VALIGN",(0,0),(-1,-1),"MIDDLE"),("ROUNDEDCORNERS",[3])])),
+        Table([[Paragraph(f"<b>{title}</b>", S("nst", fontSize=10, fontName="Helvetica-Bold", textColor=BLACK)),
+                Paragraph(desc, S("nsd", fontSize=9, fontName="Helvetica", textColor=GRAY_MID, leading=13))]],
+              colWidths=[W - 30*mm - 16*mm],
+              style=TableStyle([("TOPPADDING",(0,0),(-1,-1),4),("BOTTOMPADDING",(0,0),(-1,-1),4),("LEFTPADDING",(0,0),(-1,-1),8),("BACKGROUND",(0,0),(-1,-1),GRAY_LIGHT),("ROUNDEDCORNERS",[3])])),
+    ]], colWidths=[14*mm, W - 30*mm - 14*mm], hAlign="LEFT")
+    ns_tbl.setStyle(TableStyle([("TOPPADDING",(0,0),(-1,-1),0),("BOTTOMPADDING",(0,0),(-1,-1),0),("LEFTPADDING",(0,0),(-1,-1),0),("RIGHTPADDING",(0,0),(-1,-1),2),("VALIGN",(0,0),(-1,-1),"TOP")]))
+    story.append(ns_tbl)
+    story.append(sp(2))
+
+story.append(sp(6))
+story.append(HRFlowable(width="100%", thickness=0.5, color=GRAY_BORDER))
+story.append(sp(3))
+story.append(Paragraph(
+    "Documento produzido por AS Brasil  •  Projeto Experiência Imersiva — Camarote BTS  •  Confidencial",
+    S("footer", fontSize=8, fontName="Helvetica", textColor=GRAY_MID, alignment=TA_CENTER)))
+
+# ─── RENDER ─────────────────────────────────────────────────
+out = "/mnt/user-data/outputs/AS_Brasil_Camarote_BTS_Experiencia_Imersiva.pdf"
+doc = SimpleDocTemplate(
+    out, pagesize=A4,
+    leftMargin=15*mm, rightMargin=15*mm,
+    topMargin=20*mm, bottomMargin=15*mm,
+    title="Experiência Imersiva — Camarote BTS",
+    author="AS Brasil",
+)
+doc.build(story, onFirstPage=make_first_page, onLaterPages=make_canvas)
+print("OK:", out)
